@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Brave Origin (VPN)
+GenericName=Private Web Browser via VPN
+Comment=Brave private window in a separate profile, routed through the gluetun VPN proxy
+Exec=brave-vpn --incognito %U
+Icon=brave-origin
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=true
+StartupWMClass=brave-vpn
+Actions=new-private-window;normal-window;
+
+[Desktop Action new-private-window]
+Name=New Private Window
+Exec=brave-vpn --incognito
+
+[Desktop Action normal-window]
+Name=Normal Window (settings and extensions)
+Exec=brave-vpn

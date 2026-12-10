@@ -1,0 +1,57 @@
+#!/bin/sh
+# Start Brave in its own profile, routed through the gluetun HTTP proxy.
+# Install to ~/.local/bin/brave-vpn and make executable (chmod +x).
+
+PROXY="http://127.0.0.1:8888"
+PROFILE="${XDG_CONFIG_HOME:-$HOME/.config}/BraveSoftware/Brave-VPN"
+SERVICE="gluetun-http-proxy"
+BRAVE="brave-origin"
+
+ICON="brave-origin"
+notify() { notify-send -a "Brave Origin (VPN)" -i "$ICON" "Brave Origin (VPN)" "$1" 2>/dev/null || echo "$1" >&2; }
+
+# Turn a two-letter country code into its flag emoji.
+# Flags are pairs of "regional indicator" letters, U+1F1E6 (A) to U+1F1FF (Z),
+# written here as UTF-8 bytes: F0 9F 87 A6..BF (octal 360 237 207 246..277).
+flag() {
+	case "$1" in [A-Z][A-Z]) ;; *) return ;; esac
+	for c in "${1%?}" "${1#?}"; do
+		# ASCII code of the letter + 101 gives the last byte (A=65 -> 166 = 0xA6).
+		byte=$(printf '%o' $(( $(printf '%d' "'$c") + 101 )))
+		# %b expands the octal escapes in the argument (POSIX form: \0nnn).
+		printf '%b' "\\0360\\0237\\0207\\0$byte"
+	done
+}
+
+# Start the gluetun user service if it isn't running.
+if ! systemctl --user is-active --quiet "$SERVICE"; then
+	notify "Starting $SERVICE"
+	systemctl --user start "$SERVICE" || { notify "Could not start $SERVICE."; exit 1; }
+fi
+
+# Wait up to ~30 s for the tunnel to come up; the exit IP doubles as the check.
+i=0
+until IP=$(curl -fsS --max-time 3 -x "$PROXY" https://ipinfo.io/ip 2>/dev/null) && [ -n "$IP" ]; do
+	i=$((i + 1))
+	[ "$i" -ge 10 ] && { notify "VPN proxy at $PROXY is not reachable."; exit 1; }
+	sleep 3
+done
+
+COUNTRY=$(curl -fsS --max-time 5 -x "$PROXY" https://ipinfo.io/country 2>/dev/null | tr '[:lower:]' '[:upper:]')
+FLAG=$(flag "$COUNTRY")
+notify "Connected to ${FLAG:+$FLAG }${COUNTRY:-unknown country}: $IP"
+
+$BRAVE --proxy-server="$PROXY" --user-data-dir="$PROFILE" --class=brave-vpn "$@"
+
+# If this launch only opened a window in an already running Brave (VPN),
+# Brave returned at once: leave the service alone while that instance lives.
+# Brave's helper processes can also linger a few seconds after the last window.
+i=0
+while pgrep -u "$(id -u)" -f -- "--user-data-dir=$PROFILE" >/dev/null; do
+	i=$((i + 1))
+	[ "$i" -ge 10 ] && exit 0
+	sleep 1
+done
+
+notify "Stopping $SERVICE"
+systemctl --user stop "$SERVICE" && notify "Stopped $SERVICE"

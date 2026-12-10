@@ -1,0 +1,23 @@
+# Rootless Podman Quadlet for gluetun with its HTTP proxy.
+# Install to ~/.config/containers/systemd/gluetun-http-proxy/gluetun-http-proxy.container
+# with gluetun-http-proxy.env in the same folder.
+
+[Unit]
+Description=Gluetun VPN client with HTTP proxy (WireGuard)
+
+[Container]
+Image=docker.io/qmcgaw/gluetun:latest
+ContainerName=gluetun-http-proxy
+AddCapability=NET_ADMIN
+AddDevice=/dev/net/tun:/dev/net/tun
+Volume=%h/.local/share/gluetun-http-proxy:/gluetun
+PublishPort=127.0.0.1:8888:8888
+EnvironmentFile=./gluetun-http-proxy.env
+# Lets podman-auto-update.timer pull new gluetun images (optional).
+AutoUpdate=registry
+
+[Service]
+ExecStartPre=/usr/bin/mkdir -p %h/.local/share/gluetun-http-proxy
+Restart=on-failure
+# The first start pulls the image, which can exceed systemd's 90 s default.
+TimeoutStartSec=900
