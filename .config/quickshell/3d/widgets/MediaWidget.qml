@@ -1,12 +1,11 @@
 // widgets/MediaWidget.qml
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Io
 import Quickshell.Services.Mpris
 
 import ".."
 import "../components"
-import "../helper.js" as Helper
+import "../processes"
 
 My3dRectangle {
   id: root
@@ -16,7 +15,7 @@ My3dRectangle {
   property var chosenPlayer: null
   // Falls back to a playing player once the chosen one is closed
   readonly property var player: Mpris.players.values.includes(chosenPlayer) ? chosenPlayer : playingPlayer
-  readonly property bool tooltipOpen: ToolTips.current === tip
+  readonly property bool paused: !(player?.isPlaying ?? false)
 
   function cyclePlayer() {
     const players = Mpris.players.values;
@@ -37,13 +36,33 @@ My3dRectangle {
 
   onPlayingPlayerChanged: Qt.callLater(root.followPlayingPlayer)
 
-  // Paused media stays visible while the tooltip is open, so it can be resumed
-  visible: !!player && (player.isPlaying || tooltipOpen)
+  // Paused media stays visible, with a pause icon in place of the equalizers
+  visible: !!player
   baseColor: Pywal.color4
+  pressed: tapHandler.pressed
 
-  HoverHandler {
-    id: hoverHandler
-  }
+  // In data so they cover the whole widget, not just the content row
+  data: [
+    HoverHandler {
+      id: hoverHandler
+
+      cursorShape: Qt.PointingHandCursor
+    },
+    TapHandler {
+      id: tapHandler
+
+      acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+      onTapped: (eventPoint, button) => {
+        if (button === Qt.MiddleButton) {
+          if (root.player?.canGoNext) {
+            root.player.next();
+          }
+        } else if (root.player?.canTogglePlaying) {
+          root.player.togglePlaying();
+        }
+      }
+    }
+  ]
 
   My3dToolTip {
     id: tip
@@ -71,160 +90,25 @@ My3dRectangle {
       source: root.player?.trackArtUrl || ""
       visible: source.toString() !== ""
     }
-    Item {
-      id: equalizerLeft
-
-      readonly property int barCount: 3
-      property var levels: new Array(barCount).fill(0)
-
-      implicitWidth: 21
-      implicitHeight: 16
-
-      Process {
-        id: cavaLeft
-
-        running: true
-        command: ["cava", "-p", "/dev/stdin"]
-        stdinEnabled: true
-
-        stdout: SplitParser {
-          splitMarker: "\n"
-          onRead: (line) => {
-            const parts = line.trim().split(";").filter(s => s.length)
-            if (parts.length === equalizerLeft.barCount) {
-              equalizerLeft.levels = parts.map(v => parseInt(v) / 100)
-            }
-          }
-        }
-
-        onStarted: {
-          cavaLeft.write(
-            "[general]\n" +
-            "bars=" + equalizerLeft.barCount + "\n" +
-            "framerate=60\n" +
-            "autosens=1\n" +
-            "[output]\n" +
-            "channels=mono\n" +
-            "mono_option=left\n" +
-            "method=raw\n" +
-            "raw_target=/dev/stdout\n" +
-            "data_format=ascii\n" +
-            "ascii_max_range=100"
-          )
-          cavaLeft.stdinEnabled = false
-        }
-      }
-
-      RowLayout {
-        id: equalizerLeftRowLayout
-
-        spacing: 3
-        anchors.fill: parent
-
-        Repeater {
-          model: equalizerLeft.barCount
-
-          Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            Rectangle {
-              id: bar
-
-              anchors.bottom: parent.bottom
-              width: parent.width
-              height: Math.max(0.3 * equalizerLeft.height,
-                Math.pow(equalizerLeft.levels[index], 0.6) * equalizerLeft.height)
-              radius: 2
-              color: Helper.contrastColor(Pywal.color4, Pywal.background, Pywal.foreground)
-            }
-          }
-        }
-      }
+    CavaEqualizer {
+      levels: CavaProc.left
+      visible: !root.paused
+    }
+    Text {
+      visible: root.paused
+      font: Globals.myIconFont
+      renderType: Globals.myIconFontRenderType
+      text: "\ue034" // pause
     }
     Text {
       Layout.fillWidth: true
       elide: Text.ElideRight
       font: Globals.myFont
-      // text: root.player?.trackArtist + " - " + root.player?.trackTitle
-      text: {
-        let ret = root.player?.trackArtist;
-        if (ret !== "") ret += " - ";
-        ret += root.player?.trackTitle;
-        return ret;
-      }
+      text: [root.player?.trackArtist, root.player?.trackTitle].filter(s => s).join(" - ")
     }
-    Item {
-      id: equalizer
-
-      readonly property int barCount: 3
-      property var levels: new Array(barCount).fill(0)
-
-      implicitWidth: 21
-      implicitHeight: 16
-
-      Process {
-        id: cava
-
-        running: true
-        command: ["cava", "-p", "/dev/stdin"]
-        stdinEnabled: true
-
-        stdout: SplitParser {
-          splitMarker: "\n"
-          onRead: (line) => {
-            const parts = line.trim().split(";").filter(s => s.length)
-            if (parts.length === equalizer.barCount) {
-              equalizer.levels = parts.map(v => parseInt(v) / 100)
-            }
-          }
-        }
-
-        onStarted: {
-          cava.write(
-            "[general]\n" +
-            "bars=" + equalizer.barCount + "\n" +
-            "framerate=60\n" +
-            "autosens=1\n" +
-            "[output]\n" +
-            "channels=mono\n" +
-            "mono_option=right\n" +
-            "reverse=1\n" +
-            "method=raw\n" +
-            "raw_target=/dev/stdout\n" +
-            "data_format=ascii\n" +
-            "ascii_max_range=100"
-          )
-          cava.stdinEnabled = false
-        }
-      }
-
-      RowLayout {
-        id: equalizerRowLayout
-
-        spacing: 3
-        anchors.fill: parent
-
-        Repeater {
-          model: equalizer.barCount
-
-          Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            Rectangle {
-              id: bar
-
-              anchors.bottom: parent.bottom
-              width: parent.width
-              height: Math.max(0.3 * equalizer.height,
-                Math.pow(equalizer.levels[index], 0.6) * equalizer.height)
-              radius: 2
-              color: Helper.contrastColor(Pywal.color4, Pywal.background, Pywal.foreground)
-            }
-          }
-        }
-      }
+    CavaEqualizer {
+      levels: CavaProc.right
+      visible: !root.paused
     }
   }
 }

@@ -16,14 +16,17 @@ ColumnLayout {
 
   readonly property color textColor: Helper.contrastColor(baseColor, Pywal.background, Pywal.foreground)
   property color buttonColor: Qt.lighter(baseColor, 1.5)
-  readonly property bool hasLength: (root.player?.lengthSupported ?? false) && root.player.length > 0
+  // Live streams report an "infinite" length as a huge number
+  readonly property bool hasLength: (root.player?.lengthSupported ?? false) && root.player.length > 0 && root.player.length < 7 * 24 * 3600
 
   signal switchPlayer()
 
   function formatTime(seconds) {
     const s = Math.max(0, Math.floor(seconds));
-    const m = Math.floor(s / 60);
-    return m + ":" + String(s % 60).padStart(2, "0");
+    const h = Math.floor(s / 3600);
+    const m = Math.floor(s / 60) % 60;
+    const ss = String(s % 60).padStart(2, "0");
+    return h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + ss : m + ":" + ss;
   }
 
   spacing: 8
