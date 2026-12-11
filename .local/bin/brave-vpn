@@ -6,6 +6,8 @@ PROXY="http://127.0.0.1:8888"
 PROFILE="${XDG_CONFIG_HOME:-$HOME/.config}/BraveSoftware/Brave-VPN"
 SERVICE="gluetun-http-proxy"
 BRAVE="brave-origin"
+# Opened when no URL is passed
+START_URL="https://ipinfo.io/what-is-my-ip"
 
 ICON="brave-origin"
 notify() { notify-send -a "Brave Origin (VPN)" -i "$ICON" "Brave Origin (VPN)" "$1" 2>/dev/null || echo "$1" >&2; }
@@ -40,6 +42,13 @@ done
 COUNTRY=$(curl -fsS --max-time 5 -x "$PROXY" https://ipinfo.io/country 2>/dev/null | tr '[:lower:]' '[:upper:]')
 FLAG=$(flag "$COUNTRY")
 notify "Connected to ${FLAG:+$FLAG }${COUNTRY:-unknown country}: $IP"
+
+# Open START_URL unless a URL was passed (e.g. a link opened via %U).
+has_url=false
+for arg in "$@"; do
+	case "$arg" in -*) ;; *) has_url=true ;; esac
+done
+$has_url || set -- "$@" "$START_URL"
 
 $BRAVE --proxy-server="$PROXY" --user-data-dir="$PROFILE" --class=brave-vpn "$@"
 
